@@ -47,6 +47,23 @@ const ebKey = (x, y) => (x + EB_OFF) * EB_SPAN + (y + EB_OFF);
 const EB_JOG_MAX = 3;                         // longest middle segment of a dogleg / chamfered corner
 // neighbouring parallel grid lines of a step with orientation o = k & 3 (0: -, 1: \, 2: |, 3: /)
 const EB_SIDE = [[[0, 1], [0, -1]], [[1, 0], [-1, 0]], [[1, 0], [-1, 0]], [[1, 0], [-1, 0]]];
+// true if a trace visits no grid point twice and does not cross itself diagonally
+function ebSimplePath(xs, ys) {
+  const seen = new Set(), sq = new Set();
+  for (let i = 0; i < xs.length; i++) {
+    const k = ebKey(xs[i], ys[i]);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    if (i > 0 && xs[i] !== xs[i - 1] && ys[i] !== ys[i - 1]) {
+      const base = ebKey(Math.min(xs[i], xs[i - 1]), Math.min(ys[i], ys[i - 1])) * 2;
+      const type = (xs[i] - xs[i - 1]) * (ys[i] - ys[i - 1]) > 0 ? 0 : 1;
+      if (sq.has(base + 1 - type)) return false;
+      sq.add(base + type);
+    }
+  }
+  return true;
+}
+
 function ebDirOf(dx, dy) {
   for (let k = 0; k < 8; k++) if (EB_DX[k] === dx && EB_DY[k] === dy) return k;
   return -1;
@@ -531,7 +548,10 @@ function ebLayoutTree(comp, root, S) {
           }
           pxs.push(P.x); pys.push(P.y);
           pxs.reverse(); pys.reverse();
-          return { score: c, xs: pxs, ys: pys, finalDir: st.d, bends, collisions: 0 };
+          // The search runs on (point, direction) states, so its cheapest path can pass a grid point twice: typically
+          // it crosses the goal point with the wrong arrival parity, loops and comes back. Such a trace is not valid
+          // (it would run through its own pad or over itself); it is skipped and the search goes on.
+          if (ebSimplePath(pxs, pys)) return { score: c, xs: pxs, ys: pys, finalDir: st.d, bends, collisions: 0 };
         }
         for (const turn of [0, 1, -1, 2, -2]) {
           const nd = (st.d + turn + 8) % 8;
@@ -1261,6 +1281,10 @@ function ebVerify(L) {
     const p = L.paths[ek];
     const n = p.xs.length - 1;
     const sx = p.xs[0], sy = p.ys[0], tx = p.xs[n], ty = p.ys[n];
+    if (!ebSimplePath(p.xs, p.ys)) {
+      traceIssues.push(`Trace ${ek} runs over itself.`);
+      marks.push({ x: sx, y: sy });
+    }
     if (sx !== L.pos[p.u].x || sy !== L.pos[p.u].y || tx !== L.pos[p.v].x || ty !== L.pos[p.v].y) {
       traceIssues.push(`Trace ${ek} does not connect the pads of ${p.u} and ${p.v}.`);
     }
