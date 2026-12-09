@@ -207,7 +207,7 @@ function lfOnResult(w, r) {
 // ---------------------------------------------------------------- statistics and reports
 function lfNewAgg() {
   return { ms: 0, length: 0, steps: 0, busSteps: 0, bends: 0, straight: 0, doglegs: 0, E: 0, area: 0, V: 0,
-    nVI: 0, nTI: 0, nGI: 0, nForced: 0, vi: [], ti: [], gi: [], forced: [], errors: [] };
+    nVI: 0, nTI: 0, nGI: 0, nForced: 0, nSafe: 0, vi: [], ti: [], gi: [], forced: [], safe: [], errors: [] };
 }
 
 function lfAggregate(B, r) {
@@ -228,6 +228,7 @@ function lfAggregate(B, r) {
   a.nTI += r.nTI; take(a.ti, r.traceIssues);
   a.nGI += r.nGI; take(a.gi, r.genderIssues);
   a.nForced += r.nForced; take(a.forced, r.forced);
+  a.nSafe += r.nSafe || 0; take(a.safe, r.safe || []);
   B.issues = r.nVI + r.nTI + r.nGI;
   // the size estimate of boards that are not routed yet follows the routed ones
   const e = LF.est;
@@ -259,7 +260,8 @@ function lfFinished() {
   let text = `All ${lfFmt(k)} board${k === 1 ? "" : "s"} drawn: ${lfFmt(LF.G.N)} vertices, ${lfFmt(LF.G.E)} edges, ${lfFmt(LF.G.nComp)} trees ` +
     `in a ${LF.rows} × ${LF.cols} grid of boards, ${wall.toFixed(1)} s` +
     (problems ? `, ${lfFmt(problems)} problem${problems === 1 ? "" : "s"} found (see the lists below).` : ", no collisions.");
-  if (a.nForced) text += ` ${lfFmt(a.nForced)} crowded route${a.nForced === 1 ? "" : "s"} drawn with conflicts.`;
+  if (a.nForced) text += ` ${lfFmt(a.nForced)} crowded route${a.nForced === 1 ? "" : "s"} drawn with conflicts (vertices with more than 8 neighbours).`;
+  if (a.nSafe) text += ` ${lfFmt(a.nSafe)} tree${a.nSafe === 1 ? "" : "s"} the router could not draw cleanly ${a.nSafe === 1 ? "was" : "were"} drawn with the guaranteed lane layout (${a.safe.slice(0, 5).join("; ")}${a.nSafe > 5 ? "; …" : ""}).`;
   lfSetStatus(text, problems ? "bad" : "good");
   lfReports();
 }
@@ -1110,10 +1112,14 @@ function lfFromText(text, source, src) {
 }
 
 function lfGenOptions() {
+  // at most 7 children: a vertex with a parent and 8 children would have 9 neighbours, which no drawing can hold;
+  // the field shows the value that is actually used
+  const maxKids = Math.floor(lfNum("genKids", 4, 1, 7));
+  $("genKids").value = maxKids;
   return {
     N: lfNum("genN", 100000, 1, 1000000), maleShare: lfNum("genMale", 0.5, 0, 1),
     lmin: lfNum("genLmin", 9, 1, 100000), lmax: lfNum("genLmax", 60, 1, 100000),
-    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids: lfNum("genKids", 4, 1, 7), seed: lfNum("genSeed", 7, -1e9, 1e9)
+    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids, seed: lfNum("genSeed", 7, -1e9, 1e9)
   };
 }
 

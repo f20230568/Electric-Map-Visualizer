@@ -1178,6 +1178,111 @@ function ebBestPlacement(board, variants, S, nestle) {
   return best;
 }
 
+// --- Guaranteed layout for a tree whose routing left conflicts ---
+// Every tree of maximum degree 8 has a drawing without conflicts. When the router fails on a tree (a forced route,
+// or any problem found by the check of that tree alone), the tree is drawn instead by this lane layout, which is
+// valid by construction:
+//   * vertices of depth d sit on column 5d, each in its own band of three rows (the drawing is reflected in the
+//     diagonal at the end, so the generations go down); the subtree of a vertex occupies a
+//     block of rows: the blocks of its upper children, its band, the blocks of its lower children;
+//   * a vertex uses the free neighbours of its pad clockwise, starting after the one taken by the trace from its
+//     parent; upper children get the exits W, NW, N, NE, E (outermost first), lower children E, SE, S, SW, W
+//     (innermost first), so the lanes are nested and never cross;
+//   * every trace leaves through its exit, runs vertically in its own lane (columns x-2 .. x+2 of the parent) up or
+//     down to the child's band, then horizontally to the child; a female child is entered horizontally, a male child
+//     by a final diagonal from the row above (upper children) or below (lower children).
+// Pads of one depth are at least three rows apart and depths five columns apart, lanes of a parent and the side
+// lanes of its children never meet, and diagonal steps only occur in the four unit squares around a pad, one per
+// square. Returns null if a vertex has more than eight neighbours (then no drawing without conflicts exists).
+const EB_SAFE_VEC = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];   // N NE E SE S SW W NW
+const EB_SAFE_UP = [true, true, true, false, false, false, true, true];
+const EB_SAFE_LOW = [false, false, true, true, true, true, true, false];
+function ebSafeLayout(comp, root) {
+  for (const v of comp) if (ebGraph[v].length > 8) return null;
+  const K = 5, N_ = 0, SW = 5, W = 6, NW = 7;
+  const male = v => ebGender[v] === "M";
+  const children = {}, order = [root], seen = new Set([root]);
+  for (let i = 0; i < order.length; i++) {
+    const u = order[i];
+    children[u] = [];
+    ebGraph[u].forEach(w => { if (!seen.has(w)) { seen.add(w); children[u].push(w); order.push(w); } });
+  }
+  const res = { [root]: -1 }, upper = {}, lower = {};
+  order.forEach(v => {
+    const r = res[v];
+    const seq = r < 0 ? [6, 7, 0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 7].map(i => (r + i) % 8);
+    const k = children[v].length;
+    let P = 0, Q = 0;
+    while (P < seq.length && EB_SAFE_UP[seq[P]]) P++;
+    while (Q < seq.length && EB_SAFE_LOW[seq[seq.length - 1 - Q]]) Q++;
+    let u = Math.min(P, Math.ceil(k / 2));
+    if (k - u > Q) u = k - Q;
+    upper[v] = []; lower[v] = [];
+    children[v].forEach((c, i) => {
+      if (i < u) { upper[v].push([c, seq[i]]); res[c] = male(c) ? NW : W; }
+      else { lower[v].push([c, seq[seq.length - (k - i)]]); res[c] = male(c) ? SW : W; }
+    });
+  });
+  const H = {};
+  for (let i = order.length - 1; i >= 0; i--) {
+    const v = order[i];
+    H[v] = 3 + children[v].reduce((s, c) => s + H[c], 0);
+  }
+  const pos = {}, top = { [root]: 0 }, depth = { [root]: 0 };
+  order.forEach(v => {
+    let r = top[v];
+    upper[v].forEach(([c]) => { top[c] = r; r += H[c]; });
+    pos[v] = { x: K * depth[v], y: r + 1 };
+    r += 3;
+    lower[v].forEach(([c]) => { top[c] = r; r += H[c]; });
+    children[v].forEach(c => { depth[c] = depth[v] + 1; });
+  });
+  const paths = {};
+  const bb = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  order.forEach(v => {
+    const X = pos[v].x, Y = pos[v].y;
+    upper[v].concat(lower[v]).forEach(([c, e]) => {
+      const xs = [X], ys = [Y];
+      if (e === 2 || e === W) {                         // E or W: two orthogonal steps to the lane
+        const s = e === 2 ? 1 : -1;
+        xs.push(X + s, X + 2 * s); ys.push(Y, Y);
+      } else { xs.push(X + EB_SAFE_VEC[e][0]); ys.push(Y + EB_SAFE_VEC[e][1]); }
+      const Xc = pos[c].x, Yc = pos[c].y;
+      const run = !male(c) ? Yc : (res[c] === NW ? Yc - 1 : Yc + 1);
+      let x = xs[xs.length - 1], y = ys[ys.length - 1];
+      const dy = run > y ? 1 : -1;
+      while (y !== run) { y += dy; xs.push(x); ys.push(y); }
+      while (x < Xc - 1) { x++; xs.push(x); ys.push(y); }
+      xs.push(Xc); ys.push(Yc);
+      let bends = 0;
+      for (let i = 2; i < xs.length; i++) {
+        if (xs[i] - xs[i - 1] !== xs[i - 1] - xs[i - 2] || ys[i] - ys[i - 1] !== ys[i - 1] - ys[i - 2]) bends++;
+      }
+      for (let i = 0; i < xs.length; i++) {
+        if (xs[i] < bb.minX) bb.minX = xs[i];
+        if (xs[i] > bb.maxX) bb.maxX = xs[i];
+        if (ys[i] < bb.minY) bb.minY = ys[i];
+        if (ys[i] > bb.maxY) bb.maxY = ys[i];
+      }
+      paths[[v, c].sort().join("-")] = { u: v, v: c, xs, ys, bends };
+    });
+  });
+  if (!isFinite(bb.minX)) { bb.minX = bb.maxX = pos[root].x; bb.minY = bb.maxY = pos[root].y; }
+  // The layout is tall (three rows per vertex, five columns per generation). Reflected in the diagonal (a symmetry
+  // of the grid, so the drawing stays valid and keeps the gender rule) it becomes wide, with the generations going
+  // down like a family tree, which suits the board aspect better.
+  Object.keys(pos).forEach(v => { pos[v] = { x: pos[v].y, y: pos[v].x }; });
+  Object.keys(paths).forEach(k => { const p = paths[k]; const t = p.xs; p.xs = p.ys; p.ys = t; });
+  const tb = { minX: bb.minY, maxX: bb.maxY, minY: bb.minX, maxY: bb.maxX };
+  return { pos, paths, bb: tb, forced: [], root, safe: true, shrinks: 0, squeeze: () => 0 };
+}
+
+// Number of problems in the drawing of one tree on its own: forced routes plus everything the check reports
+function ebTreeProblems(t, C) {
+  const chk = ebVerify({ pos: t.pos, paths: t.paths, clearance: C });
+  return t.forced.length + chk.vertexIssues.length + chk.traceIssues.length + chk.genderIssues.length;
+}
+
 function ebLayoutForest(S) {
   const t0 = performance.now();
   const comps = ebComponents();
@@ -1194,9 +1299,14 @@ function ebLayoutForest(S) {
     const root = fixed ? wantedRoot : ebTreeCentre(comp);
     const share = comp.length / routedTotal;
     const St = Object.assign({}, S, { squeezeMs: S.squeezeMs * share, chooseMs: S.chooseMs * share });
-    const t = ebLayoutTreeBest(comp, root, St, fixed);
+    let t = ebLayoutTreeBest(comp, root, St, fixed);
+    let safe = false;
+    if (ebTreeProblems(t, C) > 0) {                 // the router left conflicts: use the guaranteed layout
+      const s = ebSafeLayout(comp, t.root);
+      if (s && ebTreeProblems(s, C) === 0) { t = s; safe = true; }
+    }
     const v = ebMakeVariant(t.pos, t.paths, t.root, 0);
-    return { size: comp.length, kind: comp.length >= EB_LARGE_MIN ? "large" : "medium", variants: ebDihedralVariants(v), forced: t.forced };
+    return { size: comp.length, kind: comp.length >= EB_LARGE_MIN ? "large" : "medium", variants: ebDihedralVariants(v), forced: t.forced, safe };
   });
 
   // large first (biggest footprint first), then medium, then small (3, 2, 1 vertices)
@@ -1226,7 +1336,7 @@ function ebLayoutForest(S) {
   });
 
   const margin = 1, B = board.bb;
-  const pos = {}, paths = {}, forced = [], roots = [];
+  const pos = {}, paths = {}, forced = [], roots = [], safe = [];
   items.forEach((it, i) => {
     const { v } = chosen[i];
     const ox = chosen[i].ox - B.minX + margin, oy = chosen[i].oy - B.minY + margin;
@@ -1237,10 +1347,11 @@ function ebLayoutForest(S) {
     });
     forced.push(...it.forced);
     roots.push(v.root);
+    if (it.safe) safe.push(`tree of ${v.root} (${it.size} vertices)`);
   });
 
   return {
-    pos, paths, forced, roots,
+    pos, paths, forced, roots, safe,
     trees: items.length,
     gridW: (B.maxX - B.minX) + 2 * margin,
     gridH: (B.maxY - B.minY) + 2 * margin,
@@ -1427,6 +1538,7 @@ function ebRunBoard(m) {
     gridW: L.gridW, gridH: L.gridH, trees: L.trees, ms: L.ms,
     x, y, pu, pv, pOff, pts, bends, roots, marks,
     forced: L.forced.slice(0, CAP), nForced: L.forced.length,
+    safe: L.safe.slice(0, CAP), nSafe: L.safe.length,
     vertexIssues: chk.vertexIssues.slice(0, CAP), nVI: chk.vertexIssues.length,
     traceIssues: chk.traceIssues.slice(0, CAP), nTI: chk.traceIssues.length,
     genderIssues: chk.genderIssues.slice(0, CAP), nGI: chk.genderIssues.length,
