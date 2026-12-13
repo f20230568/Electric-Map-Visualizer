@@ -67,7 +67,7 @@
             <label class="field"><span>Large tree: min size</span><input type="number" id="genLmin" value="9" min="1" max="100000" step="1"></label>
             <label class="field"><span>Large tree: max size</span><input type="number" id="genLmax" value="60" min="1" max="100000" step="1"></label>
             <label class="field" title="Share of all vertices that lie in small trees of 1 to 3 vertices"><span>Vertices in small trees</span><input type="number" id="genSmall" value="0.25" min="0" max="1" step="0.05"></label>
-            <label class="field" title="Upper bound on the children of a vertex (keeps every pad at most 8 traces)"><span>Max. children</span><input type="number" id="genKids" value="4" min="1" max="7" step="1"></label>
+            <label class="field" title="Upper bound on the children of a vertex, at most 7 (with its parent, a pad then holds at most 8 traces)"><span>Max. children</span><input type="number" id="genKids" value="4" min="1" max="7" step="1"></label>
             <label class="field full"><span>Seed</span><input type="number" id="genSeed" value="7" step="1"></label>
           </div>
           <div class="hint">Builds a random gendered forest of large trees (family trees) and small trees of 1–3 vertices, without typing a huge list.</div>
@@ -131,6 +131,7 @@
           <label class="field" title="Bonus per grid step that runs parallel to another trace on the neighbouring grid line (0 = off)"><span>Bus bundling</span><input type="number" id="busBundling" value="0.5" min="0" max="1.5" step="0.1"></label>
           <label class="field"><span>Board aspect (w / h)</span><input type="number" id="boardAspect" value="1.6" min="0.3" max="4" step="0.1"></label>
           <label class="field" title="Time the squeeze pass may use for one board. Boards are many, so the default is smaller than on the single-board page."><span>Squeeze time per board (ms)</span><input type="number" id="squeezeMs" value="150" min="0" max="10000" step="50"></label>
+          <label class="field" title="Boards are padded with empty grid so that the widest board is at most (1 + e) times as wide as the narrowest, and the same for heights. 0 makes all boards exactly equal."><span>Board size margin e</span><input type="number" id="sizeMargin" value="0.05" min="0" max="10" step="0.01"></label>
           <label class="field full"><span>Placement order</span>
             <select id="placementOrder">
               <option value="bfs">Generation by generation (metro)</option>
@@ -141,6 +142,7 @@
         <div class="stack" style="margin-top:12px">
           <label class="toggle"><input type="checkbox" id="allowDoglegs" checked> Two-bend traces (doglegs, chamfered corners)</label>
           <label class="toggle" title="Rips up the sub-trees on each side of a tree and routes them again in a box one grid step smaller, as long as everything still fits"><input type="checkbox" id="squeezeBoard" checked> Squeeze boards (rip-up compaction)</label>
+          <label class="toggle" title="Pads every board with empty rows and columns, centred, so that all boards have equal dimensions up to the margin e. Planarity and all other rules are unaffected."><input type="checkbox" id="equalBoards" checked> Equal board dimensions (up to margin e)</label>
           <label class="toggle"><input type="checkbox" id="showGrid"> Show grid (when zoomed in)</label>
           <label class="toggle"><input type="checkbox" id="showMini" checked> Show overview map</label>
         </div>
