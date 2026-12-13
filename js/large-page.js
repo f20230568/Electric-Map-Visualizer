@@ -187,6 +187,7 @@ function lfOnResult(w, r) {
     B.state = 2;
     B.res = r;
     lfAggregate(B, r);
+    lfEqualizeBoards();
   }
   LF.gridDirty = true;
   lfProgress();
@@ -207,7 +208,7 @@ function lfOnResult(w, r) {
 // ---------------------------------------------------------------- statistics and reports
 function lfNewAgg() {
   return { ms: 0, length: 0, steps: 0, busSteps: 0, bends: 0, straight: 0, doglegs: 0, E: 0, area: 0, V: 0,
-    nVI: 0, nTI: 0, nGI: 0, nForced: 0, vi: [], ti: [], gi: [], forced: [], errors: [] };
+    nVI: 0, nTI: 0, nGI: 0, nForced: 0, nSafe: 0, vi: [], ti: [], gi: [], forced: [], safe: [], errors: [] };
 }
 
 function lfAggregate(B, r) {
@@ -228,6 +229,7 @@ function lfAggregate(B, r) {
   a.nTI += r.nTI; take(a.ti, r.traceIssues);
   a.nGI += r.nGI; take(a.gi, r.genderIssues);
   a.nForced += r.nForced; take(a.forced, r.forced);
+  a.nSafe += r.nSafe || 0; take(a.safe, r.safe || []);
   B.issues = r.nVI + r.nTI + r.nGI;
   // the size estimate of boards that are not routed yet follows the routed ones
   const e = LF.est;
@@ -259,7 +261,13 @@ function lfFinished() {
   let text = `All ${lfFmt(k)} board${k === 1 ? "" : "s"} drawn: ${lfFmt(LF.G.N)} vertices, ${lfFmt(LF.G.E)} edges, ${lfFmt(LF.G.nComp)} trees ` +
     `in a ${LF.rows} × ${LF.cols} grid of boards, ${wall.toFixed(1)} s` +
     (problems ? `, ${lfFmt(problems)} problem${problems === 1 ? "" : "s"} found (see the lists below).` : ", no collisions.");
-  if (a.nForced) text += ` ${lfFmt(a.nForced)} crowded route${a.nForced === 1 ? "" : "s"} drawn with conflicts.`;
+  if (a.nForced) text += ` ${lfFmt(a.nForced)} crowded route${a.nForced === 1 ? "" : "s"} drawn with conflicts (vertices with more than 8 neighbours).`;
+  if (a.nSafe) text += ` ${lfFmt(a.nSafe)} tree${a.nSafe === 1 ? "" : "s"} the router could not draw cleanly ${a.nSafe === 1 ? "was" : "were"} drawn with the guaranteed lane layout (${a.safe.slice(0, 5).join("; ")}${a.nSafe > 5 ? "; …" : ""}).`;
+  if ($("equalBoards").checked && k > 1) {
+    lfEqualizeBoards();
+    const sr = lfBoardSizeRange();
+    if (sr) text += ` Boards padded to equal size within e = ${lfSizeMargin()}: ${sr.w0}–${sr.w1} × ${sr.h0}–${sr.h1} grid steps.`;
+  }
   lfSetStatus(text, problems ? "bad" : "good");
   lfReports();
 }
@@ -316,11 +324,84 @@ function lfReports() {
     `<tr><td>Boards (routed / total)</td><td>${lfFmt(LF.done)} / ${lfFmt(k)}</td><td>Board grid (rows × columns)</td><td>${LF.rows} × ${LF.cols}</td></tr>` +
     `<tr><td>Vertices per board</td><td>${lfFmt(vmin)} – ${lfFmt(vmax)}</td><td>Trees per board</td><td>${lfFmt(tmin)} – ${lfFmt(tmax)}</td></tr>` +
     `<tr><td>Largest tree</td><td>${lfFmt(LF.G.maxTree)}</td><td>Whole picture (px)</td><td>${lfFmt(Math.round(LF.totalW))} × ${lfFmt(Math.round(LF.totalH))}</td></tr>` +
-    `<tr><td>Grid points per vertex</td><td>${a.V ? (a.area / a.V).toFixed(1) : "-"}</td><td>Avg. trace length</td><td>${a.E ? (a.length / a.E).toFixed(2) + " steps" : "-"}</td></tr>` +
+    `<tr><td>Grid points per vertex</td><td>${a.V ? (a.area / a.V).toFixed(1) : "-"}${lfPaddedPpv(a)}</td><td>Avg. trace length</td><td>${a.E ? (a.length / a.E).toFixed(2) + " steps" : "-"}</td></tr>` +
+    lfBoardSizeRow() +
     `<tr><td>Straight traces</td><td>${lfFmt(a.straight)} (${pct(a.straight)})</td><td>Bends (total)</td><td>${lfFmt(a.bends)}</td></tr>` +
     `<tr><td>Two-bend traces</td><td>${lfFmt(a.doglegs)} (${pct(a.doglegs)})</td><td>Trace steps in buses</td><td>${a.steps ? Math.round(100 * a.busSteps / a.steps) + "%" : "-"}</td></tr>` +
     `<tr><td>Routing time (all threads)</td><td>${(a.ms / 1000).toFixed(1)} s</td><td>Elapsed</td><td>${wall.toFixed(1)} s</td></tr>` +
     `</table>`;
+}
+
+// ---------------------------------------------------------------- equal board dimensions
+// Every routed board is padded with empty rows and columns, its drawing centred, so that
+//   max width <= (1 + e) min width   and   max height <= (1 + e) min height.
+// A board of tight size w x h gets max(w, ceil(W*/(1+e))) x max(h, ceil(H*/(1+e))), with W*, H* the largest tight
+// width and height: the least padding that meets the margin. Translating a drawing and adding empty grid keeps
+// every rule (clearance, exclusive points, diagonals, genders), so the boards stay valid and planar.
+function lfSizeMargin() {
+  const v = parseFloat($("sizeMargin").value);
+  return isFinite(v) ? Math.max(0, Math.min(10, v)) : 0.05;
+}
+
+function lfShiftBoard(r, dx, dy) {
+  if (!dx && !dy) return;
+  for (let i = 0; i < r.x.length; i++) { r.x[i] += dx; r.y[i] += dy; }
+  for (let i = 0; i < r.pts.length; i += 2) { r.pts[i] += dx; r.pts[i + 1] += dy; }
+  for (let i = 0; i < r.marks.length; i += 2) { r.marks[i] += dx; r.marks[i + 1] += dy; }
+}
+
+function lfEqualizeBoards() {
+  const on = $("equalBoards").checked, e = lfSizeMargin();
+  let Wm = 0, Hm = 0, any = false;
+  LF.boards.forEach(B => {
+    if (B.state !== 2 || !B.res) return;
+    const r = B.res;
+    if (r.rawW === undefined) { r.rawW = r.gridW; r.rawH = r.gridH; r.offX = 0; r.offY = 0; }
+    Wm = Math.max(Wm, r.rawW); Hm = Math.max(Hm, r.rawH);
+    any = true;
+  });
+  if (!any) return false;
+  const lowW = Math.ceil(Wm / (1 + e) - 1e-9), lowH = Math.ceil(Hm / (1 + e) - 1e-9);
+  let changed = false;
+  LF.boards.forEach(B => {
+    if (B.state !== 2 || !B.res) return;
+    const r = B.res;
+    const tw = on ? Math.max(r.rawW, lowW) : r.rawW, th = on ? Math.max(r.rawH, lowH) : r.rawH;
+    const ox = Math.floor((tw - r.rawW) / 2), oy = Math.floor((th - r.rawH) / 2);
+    if (tw === r.gridW && th === r.gridH && ox === r.offX && oy === r.offY) return;
+    lfShiftBoard(r, ox - r.offX, oy - r.offY);
+    r.offX = ox; r.offY = oy; r.gridW = tw; r.gridH = th;
+    B.thumb = null; B.padMap = null;
+    LF.pathCache.delete(B.id);
+    changed = true;
+  });
+  if (changed) LF.gridDirty = true;
+  return changed;
+}
+
+// smallest and largest board (grid steps, without the 1-step rim), over routed boards
+function lfBoardSizeRange() {
+  let w0 = Infinity, w1 = 0, h0 = Infinity, h1 = 0;
+  LF.boards.forEach(B => {
+    if (B.state !== 2 || !B.res) return;
+    const w = B.res.gridW - 2, h = B.res.gridH - 2;
+    w0 = Math.min(w0, w); w1 = Math.max(w1, w); h0 = Math.min(h0, h); h1 = Math.max(h1, h);
+  });
+  return isFinite(w0) ? { w0, w1, h0, h1 } : null;
+}
+
+function lfPaddedPpv(a) {
+  if (!$("equalBoards").checked || !a.V) return "";
+  let area = 0;
+  LF.boards.forEach(B => { if (B.state === 2 && B.res) area += (B.res.gridW - 2) * (B.res.gridH - 2); });
+  return ` (${(area / a.V).toFixed(1)} with padding)`;
+}
+
+function lfBoardSizeRow() {
+  const sr = lfBoardSizeRange();
+  if (!sr) return "";
+  const rw = (sr.w1 / Math.max(1, sr.w0)).toFixed(3), rh = (sr.h1 / Math.max(1, sr.h0)).toFixed(3);
+  return `<tr><td>Board size (grid steps)</td><td>${sr.w0}–${sr.w1} × ${sr.h0}–${sr.h1}</td><td>Largest / smallest</td><td>${rw} wide, ${rh} high</td></tr>`;
 }
 
 // ---------------------------------------------------------------- grid of boards
@@ -1110,10 +1191,14 @@ function lfFromText(text, source, src) {
 }
 
 function lfGenOptions() {
+  // at most 7 children: a vertex with a parent and 8 children would have 9 neighbours, which no drawing can hold;
+  // the field shows the value that is actually used
+  const maxKids = Math.floor(lfNum("genKids", 4, 1, 7));
+  $("genKids").value = maxKids;
   return {
     N: lfNum("genN", 100000, 1, 1000000), maleShare: lfNum("genMale", 0.5, 0, 1),
     lmin: lfNum("genLmin", 9, 1, 100000), lmax: lfNum("genLmax", 60, 1, 100000),
-    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids: lfNum("genKids", 4, 1, 7), seed: lfNum("genSeed", 7, -1e9, 1e9)
+    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids, seed: lfNum("genSeed", 7, -1e9, 1e9)
   };
 }
 
@@ -1242,6 +1327,16 @@ function lfInit() {
   $("boardTheme").onchange = () => {
     if (LF.S) { LF.S.theme = $("boardTheme").value; LF.boards.forEach(B => { B.thumb = null; }); lfRequestDraw(); }
   };
+  const reEqualize = () => {
+    if (!LF.boards.length) return;
+    lfEqualizeBoards();
+    lfRecomputeGrid(true);
+    lfRequestDraw();
+    lfReports();
+    if (LF.done === LF.boards.length) lfFinished();
+  };
+  $("equalBoards").onchange = reEqualize;
+  $("sizeMargin").onchange = reEqualize;
   $("showMini").onchange = () => { $("miniWrap").classList.toggle("hidden", !$("showMini").checked); lfResizeCanvas(); };
 
   // toolbar
