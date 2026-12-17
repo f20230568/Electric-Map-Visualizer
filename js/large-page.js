@@ -29,6 +29,45 @@ function lfSetStatus(text, kind) {
   s.className = kind || "";
 }
 function lfFmt(n) { return Number(n).toLocaleString("en-US"); }
+// ---------------------------------------------------------------- input checks
+// Every number field is kept inside its own range: fractions in [0, 1], counts and sizes positive integers, no
+// negative values, and the generator's large-tree minimum never above its maximum. A field that is out of range,
+// empty or not a number is corrected in place (to the nearest allowed value, or to its default), so the value shown
+// is always the value used.
+function lfFixNumber(el) {
+  if (!el || el.type !== "number") return;
+  const min = el.min !== "" ? parseFloat(el.min) : -Infinity;
+  const max = el.max !== "" ? parseFloat(el.max) : Infinity;
+  const step = parseFloat(el.step);
+  let v = parseFloat(el.value);
+  if (!isFinite(v)) v = parseFloat(el.defaultValue);
+  if (!isFinite(v)) { if (el.value !== "") el.value = ""; return; }      // optional field (e.g. a board number)
+  if (isFinite(step) && step >= 1 && Number.isInteger(step)) v = Math.round(v);
+  v = Math.min(max, Math.max(min, v));
+  if (parseFloat(el.value) !== v || String(v) !== el.value.trim()) el.value = String(v);
+}
+
+function lfFixRelations(changed) {
+  const lo = document.getElementById("genLmin"), hi = document.getElementById("genLmax");
+  if (lo && hi && parseFloat(lo.value) > parseFloat(hi.value)) {
+    // keep the field that was just edited and move the other one
+    if (changed === hi) lo.value = hi.value; else hi.value = lo.value;
+  }
+}
+
+function lfValidateAll(changed) {
+  document.querySelectorAll('input[type="number"]').forEach(lfFixNumber);
+  lfFixRelations(changed || null);
+}
+
+// runs in the capture phase, before the field's own change handler
+document.addEventListener("change", e => {
+  if (e.target && e.target.matches && e.target.matches('input[type="number"]')) {
+    lfFixNumber(e.target);
+    lfFixRelations(e.target);
+  }
+}, true);
+
 function lfNum(id, def, min, max) {
   let v = parseFloat($(id).value);
   if (!isFinite(v)) v = def;
@@ -36,6 +75,7 @@ function lfNum(id, def, min, max) {
 }
 
 function lfSettings() {
+  lfValidateAll();
   return {
     pitch: lfNum("gridPitch", 18, 12, 40),
     maxSeg: Math.round(lfNum("maxSegment", 6, 2, 12)),
@@ -340,7 +380,7 @@ function lfReports() {
 // every rule (clearance, exclusive points, diagonals, genders), so the boards stay valid and planar.
 function lfSizeMargin() {
   const v = parseFloat($("sizeMargin").value);
-  return isFinite(v) ? Math.max(0, Math.min(10, v)) : 0.05;
+  return isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.05;
 }
 
 function lfShiftBoard(r, dx, dy) {
@@ -1124,7 +1164,7 @@ function lfStart(message) {
     const id = LF.G.nameMap.get(rootName);
     if (id === undefined) { $("rootNode").value = ""; } else LF.rootId = id;
   }
-  const part = lfPartition(LF.G, { perBoard: Math.round(lfNum("perBoard", 400, 10, 20000)), mode: $("balanceBy").value, seed: lfNum("partSeed", 1, -1e9, 1e9) });
+  const part = lfPartition(LF.G, { perBoard: Math.round(lfNum("perBoard", 400, 10, 20000)), mode: $("balanceBy").value, seed: lfNum("partSeed", 1, 0, 1e9) });
   LF.boards = part.boards;
   LF.boardOf = part.boardOf;
   LF.localOf = part.localOf;
@@ -1191,14 +1231,14 @@ function lfFromText(text, source, src) {
 }
 
 function lfGenOptions() {
-  // at most 7 children: a vertex with a parent and 8 children would have 9 neighbours, which no drawing can hold;
-  // the field shows the value that is actually used
-  const maxKids = Math.floor(lfNum("genKids", 4, 1, 7));
-  $("genKids").value = maxKids;
+  // at most 8 children; the generator gives 8 only to the root of a tree and at most 7 to every other vertex, which
+  // also has its parent, so no vertex gets more than 8 neighbours (a pad has 8 directions)
+  lfValidateAll();
+  const maxKids = Math.floor(lfNum("genKids", 4, 1, 8));
   return {
     N: lfNum("genN", 100000, 1, 1000000), maleShare: lfNum("genMale", 0.5, 0, 1),
-    lmin: lfNum("genLmin", 9, 1, 100000), lmax: lfNum("genLmax", 60, 1, 100000),
-    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids, seed: lfNum("genSeed", 7, -1e9, 1e9)
+    lmin: Math.min(lfNum("genLmin", 9, 1, 100000), lfNum("genLmax", 60, 1, 100000)), lmax: lfNum("genLmax", 60, 1, 100000),
+    smallShare: lfNum("genSmall", 0.25, 0, 1), maxKids, seed: lfNum("genSeed", 7, 0, 1e9)
   };
 }
 

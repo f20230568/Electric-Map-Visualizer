@@ -176,10 +176,14 @@ function lfGenerate(o) {
   const rng = lfRng(o.seed);
   const lmin = Math.max(1, Math.floor(o.lmin)), lmax = Math.max(lmin, Math.floor(o.lmax));
   const f = Math.min(1, Math.max(0, o.smallShare));
+  const maleShare = Math.min(1, Math.max(0, o.maleShare));
   const A = (lmin + lmax) / 2;
   // probability that the next tree is small, so that about a share f of the vertices lies in small trees
   const qSmall = f >= 1 ? 1 : (f <= 0 ? 0 : (f * A) / (2 * (1 - f) + f * A));
-  const maxKids = Math.max(1, Math.floor(o.maxKids));
+  // children per vertex: at most 8 for the root of a tree, at most 7 for every other vertex (it also has a parent),
+  // so no vertex has more than 8 neighbours
+  const maxKids = Math.max(1, Math.min(8, Math.floor(o.maxKids)));
+  const capOf = c => (c === 0 ? maxKids : Math.min(maxKids, 7));
   const names = new Array(N);
   const male = new Uint8Array(N);
   const eu = new Int32Array(N), ev = new Int32Array(N);
@@ -196,7 +200,7 @@ function lfGenerate(o) {
       let p = -1;
       for (let t = 0; t < 24; t++) {
         const c = Math.floor(rng() * j);
-        if (kids[c] < maxKids) { p = c; break; }
+        if (kids[c] < capOf(c)) { p = c; break; }
       }
       if (p < 0) p = j - 1;          // the newest vertex has no children yet
       kids[p]++;
@@ -205,7 +209,7 @@ function lfGenerate(o) {
     v += size;
     trees++;
   }
-  for (let i = 0; i < N; i++) { names[i] = lfVertexLabel(i); male[i] = rng() < o.maleShare ? 1 : 0; }
+  for (let i = 0; i < N; i++) { names[i] = lfVertexLabel(i); male[i] = rng() < maleShare ? 1 : 0; }
   return { names, male, eu: eu.slice(0, en), ev: ev.slice(0, en), components: trees, errors: [], extra: 0 };
 }
 
