@@ -67,8 +67,8 @@
             <label class="field"><span>Large tree: min size</span><input type="number" id="genLmin" value="9" min="1" max="100000" step="1"></label>
             <label class="field"><span>Large tree: max size</span><input type="number" id="genLmax" value="60" min="1" max="100000" step="1"></label>
             <label class="field" title="Share of all vertices that lie in small trees of 1 to 3 vertices"><span>Vertices in small trees</span><input type="number" id="genSmall" value="0.25" min="0" max="1" step="0.05"></label>
-            <label class="field" title="Upper bound on the children of a vertex, at most 7 (with its parent, a pad then holds at most 8 traces)"><span>Max. children</span><input type="number" id="genKids" value="4" min="1" max="7" step="1"></label>
-            <label class="field full"><span>Seed</span><input type="number" id="genSeed" value="7" step="1"></label>
+            <label class="field" title="Upper bound on the children of a vertex, at most 8. Only the root of a tree gets 8; every other vertex gets at most 7, since its parent also takes one of the 8 directions of its pad"><span>Max. children</span><input type="number" id="genKids" value="4" min="1" max="8" step="1"></label>
+            <label class="field full"><span>Seed</span><input type="number" id="genSeed" value="7" min="0" max="1000000000" step="1"></label>
           </div>
           <div class="hint">Builds a random gendered forest of large trees (family trees) and small trees of 1–3 vertices, without typing a huge list.</div>
           <div class="row">
@@ -100,7 +100,7 @@
               <option value="trees">Number of trees</option>
             </select>
           </label>
-          <label class="field" title="Seed of the random division into sub-forests (same seed, same division)"><span>Partition seed</span><input type="number" id="partSeed" value="1" step="1"></label>
+          <label class="field" title="Seed of the random division into sub-forests (same seed, same division)"><span>Partition seed</span><input type="number" id="partSeed" value="1" min="0" max="1000000000" step="1"></label>
           <label class="field" title="0 = choose automatically so the grid of boards matches the window shape"><span>Boards per row (0 = auto)</span><input type="number" id="boardsPerRow" value="0" min="0" max="2000" step="1"></label>
           <label class="field full" title="Boards are routed in parallel in background threads"><span>Worker threads</span>
             <select id="workerCount"></select>
@@ -131,7 +131,7 @@
           <label class="field" title="Bonus per grid step that runs parallel to another trace on the neighbouring grid line (0 = off)"><span>Bus bundling</span><input type="number" id="busBundling" value="0.5" min="0" max="1.5" step="0.1"></label>
           <label class="field"><span>Board aspect (w / h)</span><input type="number" id="boardAspect" value="1.6" min="0.3" max="4" step="0.1"></label>
           <label class="field" title="Time the squeeze pass may use for one board. Boards are many, so the default is smaller than on the single-board page."><span>Squeeze time per board (ms)</span><input type="number" id="squeezeMs" value="150" min="0" max="10000" step="50"></label>
-          <label class="field" title="Boards are padded with empty grid so that the widest board is at most (1 + e) times as wide as the narrowest, and the same for heights. 0 makes all boards exactly equal."><span>Board size margin e</span><input type="number" id="sizeMargin" value="0.05" min="0" max="10" step="0.01"></label>
+          <label class="field" title="Boards are padded with empty grid so that the widest board is at most (1 + e) times as wide as the narrowest, and the same for heights. 0 makes all boards exactly equal."><span>Board size margin e</span><input type="number" id="sizeMargin" value="0.05" min="0" max="1" step="0.01"></label>
           <label class="field full"><span>Placement order</span>
             <select id="placementOrder">
               <option value="bfs">Generation by generation (metro)</option>
